@@ -146,7 +146,8 @@ public sealed class EnemyConditionQueue
     IEnemyCondition next)
     {
         // Knockback同士の場合はレベルを比較する
-        if (current is KnockbackCondition currentKnockback &&
+        if (current is KnockbackCondition currentKnockback && 
+            !currentKnockback.IsFinished &&
             next is KnockbackCondition nextKnockback)
         {
             // 現在と同じ、またはより強いノックバックの場合のみ上書きする
