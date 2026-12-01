@@ -78,7 +78,7 @@ public class MeleeAttackBehaviour : IEnemyBehaviour
         if (sqrDist > triggerRange * triggerRange) return false;
 
         // スポーン後の初回旋回が完了していなければ攻撃しない
-        if (_enemy is MobEnemy mobEnemy && !mobEnemy.CanStartAttack()) return false;
+        if (_enemy is IInitialTurnGate turnGate && !turnGate.CanStartAttack()) return false;
 
         if (_enemyServices.PlayerInformationService.IsBehaindPlayer(_self))
         {
@@ -106,7 +106,7 @@ public class MeleeAttackBehaviour : IEnemyBehaviour
     public void OnEnter()
     {
         // 初回攻撃が実際に開始されたことを通知
-        if (_enemy is MobEnemy mobEnemy)
+        if (_enemy is IInitialTurnGate mobEnemy)
         {
             mobEnemy.NotifyAttackStarted();
         }

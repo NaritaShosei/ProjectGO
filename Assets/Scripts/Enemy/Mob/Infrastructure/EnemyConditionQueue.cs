@@ -149,8 +149,8 @@ public sealed class EnemyConditionQueue
         if (current is KnockbackCondition currentKnockback &&
             next is KnockbackCondition nextKnockback)
         {
-            // 現在より強いノックバックの場合のみ上書きする
-            return nextKnockback.Level > currentKnockback.Level;
+            // 現在と同じ、またはより強いノックバックの場合のみ上書きする
+            return nextKnockback.Level >= currentKnockback.Level;
         }
 
         // Knockback以外は従来どおり上書きを許可する

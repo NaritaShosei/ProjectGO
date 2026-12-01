@@ -24,6 +24,26 @@ public class TurnBehaviour : IEnemyBehaviour
     }
 
     /// <summary>
+    /// 現在プレイヤー方向を向いているか
+    /// </summary>
+    public bool IsFacingPlayer
+    {
+        get
+        {
+            if (_self == null || _player == null) return false;
+
+            Vector3 direction = _player.position - _self.position;
+            direction.y = 0f;
+
+            if (direction.sqrMagnitude < 0.0001f) return true;
+
+            float angle = Vector3.Angle(_self.forward, direction);
+
+            return angle < 0.5f;
+        }
+    }
+
+    /// <summary>
     /// Roam中など、プレイヤー以外の方向を向かせる場合に使用する
     /// nullを渡すとプレイヤー方向に戻る
     /// </summary>
@@ -111,25 +131,7 @@ public class TurnBehaviour : IEnemyBehaviour
         );
     }
 
-    /// <summary>
-    /// 現在プレイヤー方向を向いているか
-    /// </summary>
-    public bool IsFacingPlayer
-    {
-        get
-        {
-            if (_self == null || _player == null) return false;
 
-            Vector3 direction = _player.position - _self.position;
-            direction.y = 0f;
-
-            if (direction.sqrMagnitude < 0.0001f) return true;
-
-            float angle = Vector3.Angle(_self.forward, direction);
-
-            return angle < 0.5f;
-        }
-    }
 
     /// <summary>
     /// スポーン時の旋回状態を初期化する

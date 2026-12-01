@@ -10,7 +10,7 @@ using static EnemyRuntimeContext;
 // ※鎧が残っているかはEnemyTypeで判定
 // ※鎧持ちでも感電する
 
-public class MobEnemy : Enemy, IFormationParticipant
+public class MobEnemy : Enemy, IFormationParticipant, IInitialTurnGate
 {
     public override IEnemyConditionController ConditionController { get => _conditionController; }
 
@@ -91,6 +91,7 @@ public class MobEnemy : Enemy, IFormationParticipant
         // 初回旋回が終わるまで攻撃を待機
         _turn?.ResetForSpawn();
         _waitForInitialTurn = true;
+        _hasCompletedInitialTurn = false;
 
         _conditionController.ApplyImmediate(new SpawnCondition());
 
@@ -169,20 +170,7 @@ public class MobEnemy : Enemy, IFormationParticipant
         if (!willKill) InvokeOnDamaged();
 
         // -------- 追加効果 --------
-
-
-        if (isArmorBreak)
-        {
-            //鎧破壊時のみノックバックPowerを変更
-            ApplyArmorBreakKnockback(context);
-
-            //ノックバック以外は通常道理適応
-            ApplyElectricShock(context);
-        }
-        else
-        {
-            ApplyAdditionalEffects(context);
-        }
+        ApplyAdditionalEffects(context, isArmorBreak);
     }
 
     public override void OnConditionInterrupt()
@@ -223,9 +211,14 @@ public class MobEnemy : Enemy, IFormationParticipant
         {
             return true;
         }
+        // Turnが一度でも旋回完了になったら、その状態を保持する
+        if (_turn.IsFinished)
+        {
+            _hasCompletedInitialTurn = true;
+        }
 
         // プレイヤー方向を向いていなければ待機
-        return _turn.IsFacingPlayer;
+        return _hasCompletedInitialTurn;
     }
 
     /// <summary>
@@ -283,6 +276,9 @@ public class MobEnemy : Enemy, IFormationParticipant
     [Header("Armor Break Knockback")]
     [SerializeField, Tooltip("アーマー破壊時のノックバックパワー")] private float _armorBreakKnockbackPower = 5f;
     [SerializeField, Tooltip("アーマー破壊時の垂直初速")] private float _armorBreakKnockbackUpward = 0f;
+
+    // 初回旋回が一度でも完了したか
+    private bool _hasCompletedInitialTurn;
 
     private EnemyRuntimeContext _context;
     private EnemyStateContext _state;
@@ -570,10 +566,19 @@ public class MobEnemy : Enemy, IFormationParticipant
     /// （ノックバック・感電など）
     /// </summary>
     /// <param name="context"></param>
-    protected virtual void ApplyAdditionalEffects(DamageContext context)
+    /// <param name="isArmorBreak">鎧破壊が発生したか</param>
+    protected virtual void ApplyAdditionalEffects(DamageContext context, bool? isArmorBreak = null )
     {
-        ApplyKnockback(context);
+        if (isArmorBreak == true)
+        {
+            // 鎧破壊時は専用のノックバックを適用
+            ApplyArmorBreakKnockback(context);
+        }
+        else
+        {
+            ApplyKnockback(context);
 
+        }
         ApplyElectricShock(context);
     }
 
@@ -604,8 +609,24 @@ public class MobEnemy : Enemy, IFormationParticipant
     /// <param name="context"></param>
     protected void ApplyArmorBreakKnockback(DamageContext context)
     {
+        if (!CanReceiveCondition) return;
+
         //攻撃方向の引継ぎ
-        Vector3 direction = context.Knockback?.Direction ?? (transform.position - _playerTransform.position).normalized;
+        Vector3 direction;
+
+        if (context.Knockback.HasValue)
+        {
+            direction = context.Knockback.Value.Direction;
+        }
+        else if (_playerTransform != null)
+        {
+            direction = (transform.position - _playerTransform.position).normalized;
+        }
+        else
+        {
+            // プレイヤー情報が取得できない場合は後方を向く
+            direction = -transform.forward;
+        }
 
         //鎧破壊時のノックバックを生成
         KnockbackContext knockbackContext = new KnockbackContext
