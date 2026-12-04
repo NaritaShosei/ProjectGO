@@ -1,0 +1,70 @@
+using Cysharp.Threading.Tasks;
+using UnityEngine;
+
+public class PlayerDamageReaction : MonoBehaviour
+{
+    [System.Serializable]
+    private class ReactionSettings
+    {
+        [Tooltip("画面シェイクの設定")]
+        public CameraShakeData shakeData;
+
+        [Tooltip("ヒットストップの停止時間")]
+        public float HitStopDuration;
+    }
+
+    [Header("Damage Reaction Setting")]
+    [SerializeField] private ReactionSettings _small;
+    [SerializeField] private ReactionSettings _medium;
+    [SerializeField] private ReactionSettings _large;
+    private CameraManager _cameraManager;
+    private HitStopManager _hitStopManager;
+
+    public void Init()
+    {
+        ServiceLocator.TryGet(out _cameraManager);
+        ServiceLocator.TryGet(out _hitStopManager);
+    }
+
+    /// <summary>
+    /// 被弾の強さに応じて画面シェイクとヒットストップを実行する
+    /// </summary>
+    /// <param name="damageReactionType"></param>
+    public void Play(DamageReactionType damageReactionType)
+    {
+        ReactionSettings settings = GetSettings(damageReactionType);
+
+        if (settings == null) return;
+
+        //カメラシェイク再生
+        if(_cameraManager != null)
+        {
+            _cameraManager.ExecutionCameraShake(settings.shakeData).Forget();
+        }
+
+        //ヒットストップ再生
+        if(_hitStopManager !=null && settings.HitStopDuration > 0.5f)
+        {
+            _hitStopManager.TriggerDirect(settings.HitStopDuration, HitStopTargetGroup.Player);
+        }
+    }
+
+    /// <summary>
+    /// 被弾の強さに対応した設定を取得する
+    /// </summary>
+    /// <param name="damageReactionType"></param>
+    /// <returns></returns>
+    private ReactionSettings GetSettings(DamageReactionType damageReactionType)
+    {
+        switch (damageReactionType)
+        {
+            case DamageReactionType.Small:
+                return _small;
+            case DamageReactionType.Medium:
+                return _medium;
+            case DamageReactionType.Large:
+                return _large;
+            default: return null;
+        }
+    }
+}
