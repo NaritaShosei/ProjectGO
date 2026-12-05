@@ -110,7 +110,7 @@ public class TurnBehaviour : IEnemyBehaviour
         Quaternion targetRot = Quaternion.LookRotation(toTarget);
         float angle = Quaternion.Angle(_self.rotation, targetRot);
 
-        if (angle < 0.5f)
+        if (angle < 5f)
         {
             _self.rotation = targetRot;
             IsFinished = true;

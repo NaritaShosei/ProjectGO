@@ -212,7 +212,7 @@ public class MobEnemy : Enemy, IFormationParticipant, IInitialTurnGate
             return true;
         }
         // Turnが一度でも旋回完了になったら、その状態を保持する
-        if (_turn.IsFinished)
+        if (_turn.IsFacingPlayer)
         {
             _hasCompletedInitialTurn = true;
         }
