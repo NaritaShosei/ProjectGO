@@ -14,6 +14,11 @@ public class PlayerEffectReceiver : MonoBehaviour
 {
     public void Init(Player player, EffectManager effectManager)
     {
+        if (_player != null)
+        {
+            player.OnDamagedEffect -= HandleDamaged;
+        }
+
         _player = player;
         _effectManager = effectManager;
 
@@ -24,7 +29,7 @@ public class PlayerEffectReceiver : MonoBehaviour
             return;
         }
 
-        if(_effectManager == null)
+        if (_effectManager == null)
         {
             Debug.LogError("EffectManager が見つかりません", this);
             enabled = false;
@@ -71,13 +76,11 @@ public class PlayerEffectReceiver : MonoBehaviour
     /// <param name="context"></param>
     private void HandleDamaged(PlayerDamageEffectContext context)
     {
-        if(_effectManager == null) return;
-
-        Vector3 hitPosition = _player.GetTargetCenter().position;
+        if (_effectManager == null) return;
 
         _effectManager.PlayEffect(
             _damageEffectKey,
-            hitPosition);
+            context.HitPosition);
 
         PlayerDamageFlash().Forget();
     }
@@ -103,11 +106,18 @@ public class PlayerEffectReceiver : MonoBehaviour
 
         try
         {
+            //フラッシュの時間が０以下なら処理しない
+            if (_flashDuration <= 0f) return;
+
             //フラッシュエフェクトの更新
             while (_vignette.intensity.value > 0f)
             {
-                _vignette.intensity.value -= Time.deltaTime / _flashDuration * _flashAlpha;
-                await UniTask.Yield(PlayerLoopTiming.Update, token);
+                //フラッシュが０を下回らないように補正
+                _vignette.intensity.value = Mathf.MoveTowards(
+                       _vignette.intensity.value,
+                       0f,
+                       Time.deltaTime / _flashDuration * _flashAlpha
+                   ); await UniTask.Yield(PlayerLoopTiming.Update, token);
             }
 
             if (_volume != null && _volume.profile.TryGet(out _vignette))

@@ -3,6 +3,42 @@ using UnityEngine;
 
 public class PlayerDamageReaction : MonoBehaviour
 {
+    public void Init()
+    {
+        if (!ServiceLocator.TryGet(out _cameraManager))
+        {
+            Debug.LogError("カメラが見つかりません");
+        }
+
+        if (!ServiceLocator.TryGet(out _hitStopManager))
+        {
+            Debug.LogError("ヒットストップマネージャーが見つかりません");
+        }
+    }
+
+    /// <summary>
+    /// 被弾の強さに応じて画面シェイクとヒットストップを実行する
+    /// </summary>
+    /// <param name="damageReactionType"></param>
+    public void Play(DamageReactionType damageReactionType)
+    {
+        ReactionSettings settings = GetSettings(damageReactionType);
+
+        if (settings == null) return;
+
+        //カメラシェイク再生
+        if (_cameraManager != null)
+        {
+            _cameraManager.ExecutionCameraShake(settings.shakeData).Forget();
+        }
+
+        //ヒットストップ再生
+        if (_hitStopManager != null && settings.HitStopDuration > 0f)
+        {
+            _hitStopManager.TriggerDirect(settings.HitStopDuration, HitStopTargetGroup.Player);
+        }
+    }
+
     [System.Serializable]
     private class ReactionSettings
     {
@@ -19,35 +55,6 @@ public class PlayerDamageReaction : MonoBehaviour
     [SerializeField] private ReactionSettings _large;
     private CameraManager _cameraManager;
     private HitStopManager _hitStopManager;
-
-    public void Init()
-    {
-        ServiceLocator.TryGet(out _cameraManager);
-        ServiceLocator.TryGet(out _hitStopManager);
-    }
-
-    /// <summary>
-    /// 被弾の強さに応じて画面シェイクとヒットストップを実行する
-    /// </summary>
-    /// <param name="damageReactionType"></param>
-    public void Play(DamageReactionType damageReactionType)
-    {
-        ReactionSettings settings = GetSettings(damageReactionType);
-
-        if (settings == null) return;
-
-        //カメラシェイク再生
-        if(_cameraManager != null)
-        {
-            _cameraManager.ExecutionCameraShake(settings.shakeData).Forget();
-        }
-
-        //ヒットストップ再生
-        if(_hitStopManager !=null && settings.HitStopDuration > 0.5f)
-        {
-            _hitStopManager.TriggerDirect(settings.HitStopDuration, HitStopTargetGroup.Player);
-        }
-    }
 
     /// <summary>
     /// 被弾の強さに対応した設定を取得する
