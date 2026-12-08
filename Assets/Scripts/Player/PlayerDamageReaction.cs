@@ -1,6 +1,9 @@
 using Cysharp.Threading.Tasks;
 using UnityEngine;
 
+/// <summary>
+/// プレイヤー被弾時に再生されるリアクション
+/// </summary>
 public class PlayerDamageReaction : MonoBehaviour
 {
     public void Init()
@@ -49,7 +52,7 @@ public class PlayerDamageReaction : MonoBehaviour
         public float HitStopDuration;
     }
 
-    [Header("Damage Reaction Setting")]
+    [Header("Damage Reaction Setting(被弾の強さごとのリアクション設定)")]
     [SerializeField] private ReactionSettings _small;
     [SerializeField] private ReactionSettings _medium;
     [SerializeField] private ReactionSettings _large;
