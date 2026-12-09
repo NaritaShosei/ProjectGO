@@ -20,11 +20,15 @@ public class PlayerEffectReceiver : MonoBehaviour
         {
             _player.OnDamagedEffect -= HandleDamaged;
             _player.OnHealthChanged -= HandleHealthChanged;
-            
         }
 
         _player = player;
         _effectManager = effectManager;
+
+        if(_damageReaction == null)
+        {
+            Debug.LogWarning("PlayerDamageReactionが設定されていません");
+        }
 
         if (_player == null)
         {
@@ -52,6 +56,8 @@ public class PlayerEffectReceiver : MonoBehaviour
             return;
         }
 
+        _damageReaction.Init();
+
         _vignette.intensity.value = 0f;
 
         _player.OnDamagedEffect += HandleDamaged;
@@ -72,6 +78,8 @@ public class PlayerEffectReceiver : MonoBehaviour
     /// 低HPフラッシュのキャンセルトークン
     /// </summary>
     private CancellationTokenSource _lowHealthCts;
+
+    [SerializeField] private PlayerDamageReaction _damageReaction;
 
     [Header("Damage Effects"), Tooltip("ダメージ時のエフェクトID")]
     [SerializeField] private string _damageEffectKey = "player_hit";
@@ -110,6 +118,11 @@ public class PlayerEffectReceiver : MonoBehaviour
         _effectManager.PlayEffect(
             _damageEffectKey,
             context.HitPosition);
+
+        if(_damageReaction != null)
+        {
+            _damageReaction.Play(context.ReactionType);
+        }
     }
 
     /// <summary>
