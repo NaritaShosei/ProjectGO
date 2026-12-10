@@ -25,7 +25,7 @@ public class PlayerEffectReceiver : MonoBehaviour
         _player = player;
         _effectManager = effectManager;
 
-        if(_damageReaction == null)
+        if (_damageReaction == null)
         {
             Debug.LogWarning("PlayerDamageReactionが設定されていません");
         }
@@ -82,7 +82,7 @@ public class PlayerEffectReceiver : MonoBehaviour
     [SerializeField] private PlayerDamageReaction _damageReaction;
 
     [Header("Damage Effects"), Tooltip("ダメージ時のエフェクトID")]
-    [SerializeField] private string _damageEffectKey = "player_hit";
+    [SerializeField] private string _damageEffectKey;
 
     [Header("Screen Effects"), Tooltip("画面エフェクト")]
     [SerializeField] private Volume _volume;
@@ -115,11 +115,14 @@ public class PlayerEffectReceiver : MonoBehaviour
     {
         if (_effectManager == null) return;
 
-        _effectManager.PlayEffect(
-            _damageEffectKey,
-            context.HitPosition);
+        if (!string.IsNullOrEmpty(_damageEffectKey))
+        {
+            _effectManager.PlayEffect(
+                _damageEffectKey,
+                context.HitPosition);
+        }
 
-        if(_damageReaction != null)
+        if (_damageReaction != null)
         {
             _damageReaction.Play(context.ReactionType);
         }
