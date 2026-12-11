@@ -14,8 +14,17 @@ public class PlayerEffectReceiver : MonoBehaviour
 {
     public void Init(Player player, EffectManager effectManager)
     {
+        StopLowHealthFlash();
+
+        if (_player != null)
+        {
+            _player.OnDamagedEffect -= HandleDamaged;
+            _player.OnHealthChanged -= HandleHealthChanged;
+        }
+
         _player = player;
         _effectManager = effectManager;
+
 
         if (_player == null)
         {
@@ -24,45 +33,89 @@ public class PlayerEffectReceiver : MonoBehaviour
             return;
         }
 
-        if(_effectManager == null)
+        if (_effectManager == null)
         {
             Debug.LogError("EffectManager が見つかりません", this);
             enabled = false;
             return;
         }
 
-        if (_volume != null && _volume.profile.TryGet(out _vignette))
+        // 被弾リアクションの初期化
+        DamageReactionInit();
+        // 被弾イベントを購読
+        _player.OnDamagedEffect += HandleDamaged;
+        _vignette = null;
+
+        if (_volume == null || _volume.profile == null)
         {
-            _vignette.intensity.value = 0f;
+            Debug.LogError("Volume または Profile が設定されていません", this);
+            return;
         }
 
-        _player.OnDamagedEffect += HandleDamaged;
+        if (!_volume.profile.TryGet(out _vignette))
+        {
+            Debug.LogError("Vignette が Profile に設定されていません", this);
+            return;
+        }
+        
+        _vignette.intensity.value = 0f;
+
+        //低HPイベントを購読
+        _player.OnHealthChanged += HandleHealthChanged;
+
+        // 初期状態ですでにHPが低い場合にも対応
+        HandleHealthChanged(
+            _player.CurrentHealth,
+            _player.MaxHealth,
+            0f);
     }
 
     private Player _player;
     private EffectManager _effectManager;
     private Vignette _vignette;
+
     /// <summary>
-    /// フラッシュエフェクトのキャンセルトークンソース
+    /// 低HPフラッシュのキャンセルトークン
     /// </summary>
-    private CancellationTokenSource _flashCts;
+    private CancellationTokenSource _lowHealthCts;
+
+    [SerializeField] private PlayerDamageReaction _damageReaction;
 
     [Header("Damage Effects"), Tooltip("ダメージ時のエフェクトID")]
-    [SerializeField] private string _damageEffectKey = "player_hit";
+    [SerializeField] private string _damageEffectKey;
 
     [Header("Screen Effects"), Tooltip("画面エフェクト")]
     [SerializeField] private Volume _volume;
-    [SerializeField, Tooltip("消えるまでの時間")] private float _flashDuration = 2.5f;
-    [SerializeField, Tooltip("フラッシュの長さ")] private float _flashAlpha = 0.5f;
+    [SerializeField, Tooltip("消えるまでの時間"), Min(0.01f)] private float _flashDuration = 2.5f;
+    [SerializeField, Tooltip("フラッシュの長さ"), Range(0f, 1f)] private float _flashAlpha = 0.5f;
+
+    [Header("Low Health Flash")]
+    [SerializeField, Range(0f, 1f)]
+    private float _lowHealthThreshold = 0.3f;
+
+    [SerializeField, Tooltip("低HP時のフラッシュ間隔"), Min(0.01f)]
+    private float _lowHealthInterval = 1f;
 
     private void OnDestroy()
     {
         if (_player != null)
         {
             _player.OnDamagedEffect -= HandleDamaged;
+            _player.OnHealthChanged -= HandleHealthChanged;
         }
-        _flashCts?.Cancel();
-        _flashCts?.Dispose();
+
+        StopLowHealthFlash();
+    }
+
+    private void DamageReactionInit()
+    {
+        if (_damageReaction == null)
+        {
+            Debug.LogWarning("PlayerDamageReactionが設定されていません");
+            return;
+        }
+
+        _damageReaction.Init();
     }
 
     /// <summary>
@@ -71,55 +124,127 @@ public class PlayerEffectReceiver : MonoBehaviour
     /// <param name="context"></param>
     private void HandleDamaged(PlayerDamageEffectContext context)
     {
-        if(_effectManager == null) return;
+        if (_effectManager == null) return;
 
-        Vector3 hitPosition = _player.GetTargetCenter().position;
+        if (!string.IsNullOrEmpty(_damageEffectKey))
+        {
+            _effectManager.PlayEffect(
+                _damageEffectKey,
+                context.HitPosition);
+        }
 
-        _effectManager.PlayEffect(
-            _damageEffectKey,
-            hitPosition);
-
-        PlayerDamageFlash().Forget();
+        if (_damageReaction != null)
+        {
+            _damageReaction.Play(context.ReactionType);
+        }
     }
 
     /// <summary>
     /// ダメージのフラッシュ画面エフェクトを処理するメソッド
     /// </summary>
     /// <returns></returns>
-    private async UniTaskVoid PlayerDamageFlash()
+    private async UniTask PlayFlash(CancellationToken token)
     {
-        if (_vignette == null) return;
+        if (_vignette == null || _flashDuration <= 0f) return;
 
-
-        _flashCts?.Cancel();
-        _flashCts?.Dispose();
-
-        _flashCts = new CancellationTokenSource();
-
-        CancellationToken token = _flashCts.Token;
-
-        //フラッシュエフェクトの初期化
+        // フラッシュ開始
         _vignette.intensity.value = _flashAlpha;
+
+        //フラッシュエフェクトの更新
+        while (_vignette.intensity.value > 0f)
+        {
+            token.ThrowIfCancellationRequested();
+
+            //フラッシュが０を下回らないように補正
+            _vignette.intensity.value = Mathf.MoveTowards(
+                   _vignette.intensity.value,
+                   0f,
+                   Time.unscaledDeltaTime / _flashDuration * _flashAlpha
+               );
+
+            await UniTask.Yield(PlayerLoopTiming.Update, token);
+        }
+    }
+
+    /// <summary>
+    /// HPが変化したら呼ばれる
+    /// </summary>
+    /// <param name="current"></param>
+    /// <param name="max"></param>
+    /// <param name="change"></param>
+    private void HandleHealthChanged(float current, float max, float change)
+    {
+        // 最大HPが0以下の場合は処理しない
+        if (max <= 0f) return;
+
+        float hpRate = current / max;
+
+        if (hpRate <= _lowHealthThreshold)
+        {
+            // 既に再生中なら二重起動しない
+            if (_lowHealthCts != null) return;
+
+            _lowHealthCts = new CancellationTokenSource();
+            LowHealthFlash(_lowHealthCts).Forget();
+        }
+        else
+        {
+            StopLowHealthFlash();
+        }
+    }
+
+    /// <summary>
+    /// 低HP時に一定間隔でフラッシュを繰り返す
+    /// </summary>
+    private async UniTaskVoid LowHealthFlash(CancellationTokenSource cts)
+    {
+        CancellationToken token = cts.Token;
 
         try
         {
-            //フラッシュエフェクトの更新
-            while (_vignette.intensity.value > 0f)
+            while (true)
             {
-                _vignette.intensity.value -= Time.deltaTime / _flashDuration * _flashAlpha;
-                await UniTask.Yield(PlayerLoopTiming.Update, token);
-            }
+                // フラッシュを再生
+                await PlayFlash(token);
 
-            if (_volume != null && _volume.profile.TryGet(out _vignette))
-            {
-                //最終の値の保存
-                _vignette.intensity.value = 0f;
+                // 次のフラッシュまで待機
+                await UniTask.Delay(
+                    TimeSpan.FromSeconds(_lowHealthInterval),
+                     ignoreTimeScale: true,
+                    cancellationToken: token);
             }
-            else Debug.LogWarning("Vignette が見つかりません", this);
         }
         catch (OperationCanceledException)
         {
-            // 被弾時に前回のフラッシュを停止したため
+            // HPが回復した場合など
+        }
+        finally
+        {
+            if (_lowHealthCts == cts)
+            {
+                _lowHealthCts = null;
+            }
+            cts.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// 低HPフラッシュを停止する
+    /// </summary>
+    private void StopLowHealthFlash()
+    {
+        if (_lowHealthCts == null) return;
+
+        // フィールドから切り離してキャンセル
+        CancellationTokenSource cts = _lowHealthCts;
+        _lowHealthCts = null;
+
+        cts.Cancel();
+
+        //フラッシュを強制終了
+        if (_vignette != null)
+        {
+            _vignette.intensity.value = 0f;
         }
     }
 }
