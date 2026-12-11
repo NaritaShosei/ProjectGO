@@ -1,6 +1,5 @@
 using Cysharp.Threading.Tasks;
 using UnityEngine;
-using UnityEngine.SocialPlatforms;
 
 /// <summary>
 /// プレイヤー被弾時に再生されるリアクション
@@ -28,18 +27,25 @@ public class PlayerDamageReaction : MonoBehaviour
     {
         ReactionSettings settings = GetSettings(damageReactionType);
 
-        if (settings == null) return;
+        if (settings == null)
+        {
+            Debug.LogWarning(
+                $"{damageReactionType} のリアクション設定がありません",
+                this);
+
+            return;
+        }
 
         //カメラシェイク再生
         if (_cameraManager != null)
         {
-            _cameraManager.ExecutionCameraShake(settings.shakeData).Forget();
+            _cameraManager.ExecutionCameraShake(settings.ShakeData).Forget();
         }
 
         //ヒットストップ再生
         if (_hitStopManager != null && settings.HitStopDuration > 0f)
         {
-            _hitStopManager.TriggerDirect(settings.HitStopDuration, HitStopTargetGroup.All,settings.TimeScale);
+            _hitStopManager.TriggerDirect(settings.HitStopDuration, HitStopTargetGroup.All, settings.TimeScale);
         }
     }
 
@@ -47,7 +53,7 @@ public class PlayerDamageReaction : MonoBehaviour
     private class ReactionSettings
     {
         [Tooltip("画面シェイクの設定")]
-        public CameraShakeData shakeData;
+        public CameraShakeData ShakeData;
 
         [Tooltip("ヒットストップの停止時間")]
         public float HitStopDuration;

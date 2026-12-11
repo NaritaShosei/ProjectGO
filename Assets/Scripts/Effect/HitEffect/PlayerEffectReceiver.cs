@@ -25,10 +25,6 @@ public class PlayerEffectReceiver : MonoBehaviour
         _player = player;
         _effectManager = effectManager;
 
-        if (_damageReaction == null)
-        {
-            Debug.LogWarning("PlayerDamageReactionが設定されていません");
-        }
 
         if (_player == null)
         {
@@ -44,6 +40,12 @@ public class PlayerEffectReceiver : MonoBehaviour
             return;
         }
 
+        // 被弾リアクションの初期化
+        DamageReactionInit();
+        // 被弾イベントを購読
+        _player.OnDamagedEffect += HandleDamaged;
+        _vignette = null;
+
         if (_volume == null || _volume.profile == null)
         {
             Debug.LogError("Volume または Profile が設定されていません", this);
@@ -55,12 +57,10 @@ public class PlayerEffectReceiver : MonoBehaviour
             Debug.LogError("Vignette が Profile に設定されていません", this);
             return;
         }
-
-        _damageReaction.Init();
-
+        
         _vignette.intensity.value = 0f;
 
-        _player.OnDamagedEffect += HandleDamaged;
+        //低HPイベントを購読
         _player.OnHealthChanged += HandleHealthChanged;
 
         // 初期状態ですでにHPが低い場合にも対応
@@ -86,14 +86,14 @@ public class PlayerEffectReceiver : MonoBehaviour
 
     [Header("Screen Effects"), Tooltip("画面エフェクト")]
     [SerializeField] private Volume _volume;
-    [SerializeField, Tooltip("消えるまでの時間")] private float _flashDuration = 2.5f;
-    [SerializeField, Tooltip("フラッシュの長さ")] private float _flashAlpha = 0.5f;
+    [SerializeField, Tooltip("消えるまでの時間"), Min(0.01f)] private float _flashDuration = 2.5f;
+    [SerializeField, Tooltip("フラッシュの長さ"), Range(0f, 1f)] private float _flashAlpha = 0.5f;
 
     [Header("Low Health Flash")]
     [SerializeField, Range(0f, 1f)]
     private float _lowHealthThreshold = 0.3f;
 
-    [SerializeField, Tooltip("低HP時のフラッシュ間隔")]
+    [SerializeField, Tooltip("低HP時のフラッシュ間隔"), Min(0.01f)]
     private float _lowHealthInterval = 1f;
 
     private void OnDestroy()
@@ -105,6 +105,17 @@ public class PlayerEffectReceiver : MonoBehaviour
         }
 
         StopLowHealthFlash();
+    }
+
+    private void DamageReactionInit()
+    {
+        if (_damageReaction == null)
+        {
+            Debug.LogWarning("PlayerDamageReactionが設定されていません");
+            return;
+        }
+
+        _damageReaction.Init();
     }
 
     /// <summary>
@@ -148,7 +159,7 @@ public class PlayerEffectReceiver : MonoBehaviour
             _vignette.intensity.value = Mathf.MoveTowards(
                    _vignette.intensity.value,
                    0f,
-                   Time.deltaTime / _flashDuration * _flashAlpha
+                   Time.unscaledDeltaTime / _flashDuration * _flashAlpha
                );
 
             await UniTask.Yield(PlayerLoopTiming.Update, token);
@@ -199,6 +210,7 @@ public class PlayerEffectReceiver : MonoBehaviour
                 // 次のフラッシュまで待機
                 await UniTask.Delay(
                     TimeSpan.FromSeconds(_lowHealthInterval),
+                     ignoreTimeScale: true,
                     cancellationToken: token);
             }
         }
