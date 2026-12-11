@@ -1,5 +1,6 @@
 using Cysharp.Threading.Tasks;
 using UnityEngine;
+using UnityEngine.SocialPlatforms;
 
 /// <summary>
 /// プレイヤー被弾時に再生されるリアクション
@@ -38,7 +39,7 @@ public class PlayerDamageReaction : MonoBehaviour
         //ヒットストップ再生
         if (_hitStopManager != null && settings.HitStopDuration > 0f)
         {
-            _hitStopManager.TriggerDirect(settings.HitStopDuration, HitStopTargetGroup.Player);
+            _hitStopManager.TriggerDirect(settings.HitStopDuration, HitStopTargetGroup.All,settings.TimeScale);
         }
     }
 
@@ -50,6 +51,8 @@ public class PlayerDamageReaction : MonoBehaviour
 
         [Tooltip("ヒットストップの停止時間")]
         public float HitStopDuration;
+        [Tooltip("タイムスケール"), Range(0f, 1f)]
+        public float TimeScale;
     }
 
     [Header("Damage Reaction Setting(被弾の強さごとのリアクション設定)")]
