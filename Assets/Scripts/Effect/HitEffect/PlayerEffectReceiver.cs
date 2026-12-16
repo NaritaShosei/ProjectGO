@@ -20,6 +20,7 @@ public class PlayerEffectReceiver : MonoBehaviour
         {
             _player.OnDamagedEffect -= HandleDamaged;
             _player.OnHealthChanged -= HandleHealthChanged;
+            _player.OnDead -= HandleStopFlash;
         }
 
         _player = player;
@@ -48,20 +49,31 @@ public class PlayerEffectReceiver : MonoBehaviour
 
         if (_volume == null || _volume.profile == null)
         {
-            Debug.LogError("Volume または Profile が設定されていません", this);
+            Debug.LogWarning("Volume または Profile が設定されていません", this);
             return;
         }
 
         if (!_volume.profile.TryGet(out _vignette))
         {
-            Debug.LogError("Vignette が Profile に設定されていません", this);
+            Debug.LogWarning("Vignette が Profile に設定されていません", this);
             return;
+        }
+
+        // VignetteのIntensityを有効化
+        _vignette.intensity.overrideState = true;
+        _vignette.intensity.value = 0f;
+
+        if (_damageEffectKey == null)
+        {
+            Debug.LogWarning("_damageEffectKeyが設定されていません", this);
+            //エフェクトキーは必要に応じて入れるものなので、nullでもreturnしない    
         }
         
         _vignette.intensity.value = 0f;
 
         //低HPイベントを購読
         _player.OnHealthChanged += HandleHealthChanged;
+        _player.OnDead += HandleStopFlash;
 
         // 初期状態ですでにHPが低い場合にも対応
         HandleHealthChanged(
@@ -102,6 +114,7 @@ public class PlayerEffectReceiver : MonoBehaviour
         {
             _player.OnDamagedEffect -= HandleDamaged;
             _player.OnHealthChanged -= HandleHealthChanged;
+            _player.OnDead -= HandleStopFlash;
         }
 
         StopLowHealthFlash();
@@ -175,7 +188,11 @@ public class PlayerEffectReceiver : MonoBehaviour
     private void HandleHealthChanged(float current, float max, float change)
     {
         // 最大HPが0以下の場合は処理しない
-        if (max <= 0f) return;
+        if (max <= 0f || current <= 0f)
+        {
+            StopLowHealthFlash();
+            return;
+        }
 
         float hpRate = current / max;
 
@@ -233,18 +250,25 @@ public class PlayerEffectReceiver : MonoBehaviour
     /// </summary>
     private void StopLowHealthFlash()
     {
-        if (_lowHealthCts == null) return;
+        if (_lowHealthCts != null)
+        {
+            // フィールドから切り離してキャンセル
+            CancellationTokenSource cts = _lowHealthCts;
+            _lowHealthCts = null;
 
-        // フィールドから切り離してキャンセル
-        CancellationTokenSource cts = _lowHealthCts;
-        _lowHealthCts = null;
-
-        cts.Cancel();
+            cts.Cancel();
+        }
 
         //フラッシュを強制終了
         if (_vignette != null)
         {
+
             _vignette.intensity.value = 0f;
         }
+    }
+
+    private void HandleStopFlash()
+    {
+        StopLowHealthFlash();
     }
 }
