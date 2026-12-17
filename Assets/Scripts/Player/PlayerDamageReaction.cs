@@ -45,7 +45,7 @@ public class PlayerDamageReaction : MonoBehaviour
         //ヒットストップ再生
         if (_hitStopManager != null && settings.HitStopDuration > 0f)
         {
-            _hitStopManager.TriggerDirect(settings.HitStopDuration, HitStopTargetGroup.All & ~HitStopTargetGroup.Camera & ~HitStopTargetGroup.Time, settings.TimeScale);
+            _hitStopManager.TriggerDirect(settings.HitStopDuration, HitStopTargetGroup.All & ~HitStopTargetGroup.Camera & ~HitStopTargetGroup.Time & ~HitStopTargetGroup.ThunderGauge, settings.TimeScale);
         }
     }
 
