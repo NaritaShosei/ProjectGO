@@ -63,7 +63,7 @@ public class PlayerEffectReceiver : MonoBehaviour
         _vignette.intensity.overrideState = true;
         _vignette.intensity.value = 0f;
 
-        if (_damageEffectKey == null)
+        if (string.IsNullOrEmpty(_damageEffectKey))
         {
             Debug.LogWarning("_damageEffectKeyが設定されていません", this);
             //エフェクトキーは必要に応じて入れるものなので、nullでもreturnしない    
