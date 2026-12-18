@@ -63,14 +63,15 @@ public class PlayerEffectReceiver : MonoBehaviour
         _vignette.intensity.overrideState = true;
         _vignette.intensity.value = 0f;
 
+        // 低HP専用Volumeを初期状態では無効化
+        _volume.weight = 0f;
+
         if (string.IsNullOrEmpty(_damageEffectKey))
         {
             Debug.LogWarning("_damageEffectKeyが設定されていません", this);
             //エフェクトキーは必要に応じて入れるものなので、nullでもreturnしない    
         }
         
-        _vignette.intensity.value = 0f;
-
         //低HPイベントを購読
         _player.OnHealthChanged += HandleHealthChanged;
         _player.OnDead += HandleStopFlash;
@@ -96,7 +97,7 @@ public class PlayerEffectReceiver : MonoBehaviour
     [Header("Damage Effects"), Tooltip("ダメージ時のエフェクトID")]
     [SerializeField] private string _damageEffectKey;
 
-    [Header("Screen Effects"), Tooltip("画面エフェクト")]
+    [Header("Screen Effects"), Tooltip("画面エフェクト(低HP専用のVolumeを使用して下さい)")]
     [SerializeField] private Volume _volume;
     [SerializeField, Tooltip("消えるまでの時間"), Min(0.01f)] private float _flashDuration = 2.5f;
     [SerializeField, Tooltip("フラッシュの長さ"), Range(0f, 1f)] private float _flashAlpha = 0.5f;
@@ -161,6 +162,7 @@ public class PlayerEffectReceiver : MonoBehaviour
         if (_vignette == null || _flashDuration <= 0f) return;
 
         // フラッシュ開始
+        _volume.weight = 1f;
         _vignette.intensity.value = _flashAlpha;
 
         //フラッシュエフェクトの更新
@@ -177,6 +179,8 @@ public class PlayerEffectReceiver : MonoBehaviour
 
             await UniTask.Yield(PlayerLoopTiming.Update, token);
         }
+        // フラッシュ終了
+        _volume.weight = 0f;
     }
 
     /// <summary>
@@ -260,10 +264,10 @@ public class PlayerEffectReceiver : MonoBehaviour
         }
 
         //フラッシュを強制終了
-        if (_vignette != null)
+        if (_volume != null)
         {
 
-            _vignette.intensity.value = 0f;
+           _volume.weight = 0f;
         }
     }
 
