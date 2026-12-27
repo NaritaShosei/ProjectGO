@@ -5,6 +5,11 @@ using UnityEngine;
 /// </summary>
 public class DownRecoverySMB : StateMachineBehaviour
 {
+    public override void OnStateEnter(Animator animator, AnimatorStateInfo stateInfo, int layerIndex)
+    {
+        animator.GetComponentInParent<PlayerAnimationController>()?.AnimEvent_DownRecoveryStart();
+    }
+
     /// <summary>
     /// アニメーションの進行度をPlayerAnimationControllerに通知する
     /// </summary>

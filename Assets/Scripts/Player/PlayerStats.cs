@@ -76,13 +76,15 @@ public class PlayerStats
 
     // ---- HP操作 ----
 
-    public void TakeDamage(float damage)
+    /// <returns>この攻撃で HP が 0 に達したかどうか。</returns>
+    public bool TakeDamage(float damage)
     {
         _currentHealth = Mathf.Max(0, _currentHealth - damage);
+        bool reachedZeroHealth = _currentHealth == 0f;
         OnHealthChanged?.Invoke(_currentHealth, MaxHealth, InitialMaxHealth);
 
         // HPが0以下なら死亡処理へ（ただしイベントでキャンセルされる可能性もある）
-        if (_currentHealth > 0) { return; }
+        if (_currentHealth > 0) return reachedZeroHealth;
 
         var beforeDeadHandlers = OnBeforeDead?.GetInvocationList();
 
@@ -95,7 +97,7 @@ public class PlayerStats
                 // 例外が発生しても他のハンドラーは呼び続けるため、個別に try-catch する。
                 try
                 {
-                    if (handler.Invoke()) return;
+                    if (handler.Invoke()) return reachedZeroHealth;
                 }
                 catch (Exception e)
                 {
@@ -106,6 +108,7 @@ public class PlayerStats
 
         // 死亡イベントを発火
         OnDead?.Invoke();
+        return reachedZeroHealth;
     }
 
     /// <summary>

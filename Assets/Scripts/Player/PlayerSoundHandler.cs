@@ -4,6 +4,17 @@ public class PlayerSoundHandler : MonoBehaviour
 {
     public event System.Action<string> OnReviveVoicePlayed;
 
+    private const float DownLoopExitTime = 0.75f;
+
+    [Header("復帰ボイスの再生位置")]
+    [SerializeField, Range(0f, DownLoopExitTime)]
+    [Tooltip("ReviveVoice01 を再生する Knock_Down_Loop の正規化時間。")]
+    private float _reviveVoice01Time = 0.25f;
+
+    [SerializeField, Range(0f, DownLoopExitTime)]
+    [Tooltip("ReviveVoice02 を再生する Knock_Down_Loop の正規化時間。")]
+    private float _reviveVoice02Time = 0.4f;
+
     public void Init(
         PlayerAnimationController animController,
         PlayerStateManager stateManager,
@@ -17,6 +28,8 @@ public class PlayerSoundHandler : MonoBehaviour
         if (animController != null)
         {
             animController.OnModeChangeComplete += HandleModeChangeComplete;
+            animController.OnDownLoopProgress += PlayReviveVoiceAtLoopProgress;
+            animController.OnDownRecoveryStart += HandleDownRecoveryStart;
             _animController = animController;
         }
 
@@ -48,7 +61,6 @@ public class PlayerSoundHandler : MonoBehaviour
         if (player != null)
         {
             player.OnDamagedEffect += PlayDamageSE;
-            player.OnDownRecoveryEnded += PlayReviveVoice;
             _player = player;
         }
     }
@@ -59,11 +71,18 @@ public class PlayerSoundHandler : MonoBehaviour
     private AttackExecutor _attackExecutor;
     private PlayerAttack _playerAttack;
     private Player _player;
+    private bool _reviveVoicePlayed;
+    private bool _useFirstReviveVoice;
+    private bool _reviveVoiceSelected;
 
     private void OnDestroy()
     {
         if (_animController != null)
+        {
             _animController.OnModeChangeComplete -= HandleModeChangeComplete;
+            _animController.OnDownLoopProgress -= PlayReviveVoiceAtLoopProgress;
+            _animController.OnDownRecoveryStart -= HandleDownRecoveryStart;
+        }
 
         if (_modeController != null)
             _modeController.OnModeChanged -= HandleModeChanged;
@@ -84,10 +103,7 @@ public class PlayerSoundHandler : MonoBehaviour
         }
 
         if (_player != null)
-        {
             _player.OnDamagedEffect -= PlayDamageSE;
-            _player.OnDownRecoveryEnded -= PlayReviveVoice;
-        }
     }
 
     // ── スイング音 ─────────────────────────────────────
@@ -157,6 +173,11 @@ public class PlayerSoundHandler : MonoBehaviour
     }
 
     // ── モード変更 ─────────────────────────────────────
+    public void PlayHealthDepletedHit()
+    {
+        PlayDamageSound();
+        Sound.PlaySE(gameObject, SoundCueNames.PlayerVoice.DamageMedium01, CueSheetType.PlayerVoice);
+    }
 
     private void HandleModeChanged(PlayerMode mode)
     {
@@ -180,13 +201,20 @@ public class PlayerSoundHandler : MonoBehaviour
             CueSheetType.Player);
     }
 
+    private void PlayDamageSound()
+    {
+        Sound.PlaySE(gameObject, SoundCueNames.Player.Damage, CueSheetType.Player);
+    }
+
     private void PlayDamageSE(PlayerDamageEffectContext context)
     {
-        Sound.PlaySE(
-            gameObject,
-            SoundCueNames.Player.Damage,
-            CueSheetType.Player);
+        if (context.ReachedZeroHealth)
+        {
+            PlayHealthDepletedHit();
+            return;
+        }
 
+        PlayDamageSound();
         if (context.SuppressDamageVoice) return;
 
         bool useFirst = Random.Range(0, 2) == 0;
@@ -227,6 +255,12 @@ public class PlayerSoundHandler : MonoBehaviour
 
     private void HandleStateChanged(PlayerState oldState, PlayerState newState)
     {
+        if (newState == PlayerState.Down)
+        {
+            _reviveVoiceSelected = false;
+            _reviveVoicePlayed = false;
+        }
+
         if (newState == PlayerState.Dodge && _modeController != null)
         {
             // 入力ではなく回避が成立した時点で鳴らす。拒否された入力では再生しない。
@@ -290,12 +324,38 @@ public class PlayerSoundHandler : MonoBehaviour
         Sound.PlaySE(gameObject, cueName, CueSheetType.PlayerVoice);
     }
 
-    private void PlayReviveVoice()
+    private void PlayReviveVoiceAtLoopProgress(float normalizedTime)
     {
-        // モブ戦のダウン回復完了時に再生する。復活スキルの死亡キャンセルでは鳴らさない。
-        string cueName = Random.Range(0, 2) == 0
+        if (_reviveVoicePlayed)
+            return;
+
+        if (!_reviveVoiceSelected)
+        {
+            _useFirstReviveVoice = Random.Range(0, 2) == 0;
+            _reviveVoiceSelected = true;
+        }
+
+        float startTime = _useFirstReviveVoice ? _reviveVoice01Time : _reviveVoice02Time;
+        if (normalizedTime < startTime)
+            return;
+
+        _reviveVoicePlayed = true;
+        string cueName = _useFirstReviveVoice
             ? SoundCueNames.PlayerVoice.Revive01 : SoundCueNames.PlayerVoice.Revive02;
         Sound.PlaySE(gameObject, cueName, CueSheetType.PlayerVoice);
         OnReviveVoicePlayed?.Invoke(cueName);
+    }
+
+
+    private void HandleDownRecoveryStart()
+    {
+        if (_stateManager?.IsDown() != true)
+            return;
+
+        // Loop の最後に設定したボイスも、End への遷移開始フレームで再生する。
+        if (_reviveVoiceSelected)
+            PlayReviveVoiceAtLoopProgress(DownLoopExitTime);
+
+        Sound.PlaySE(gameObject, SoundCueNames.Common.ItemHealPickup, CueSheetType.Common);
     }
 }
