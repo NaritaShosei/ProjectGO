@@ -7,11 +7,7 @@ public class PlayerSoundHandler : MonoBehaviour
     private const float DownLoopExitTime = 0.75f;
 
     [Header("復帰ボイスの再生位置")]
-    [SerializeField, Range(0f, DownLoopExitTime)]
-    [Tooltip("ReviveVoice01 を再生する Knock_Down_Loop の正規化時間。")]
     private float _reviveVoice01Time = 0.25f;
-
-    [SerializeField, Range(0f, DownLoopExitTime)]
     [Tooltip("ReviveVoice02 を再生する Knock_Down_Loop の正規化時間。")]
     private float _reviveVoice02Time = 0.4f;
 
