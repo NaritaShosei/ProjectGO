@@ -164,12 +164,12 @@ public class Player : MonoBehaviour, IPlayer, ISpeedChange
         }
 
         int reductDamage = DamageSystem.ApplyDamageReduction(damage, DefensePower);
-        bool reachedZeroHealth = _playerStats.TakeDamage(reductDamage);
+        _playerStats.TakeDamage(reductDamage);
 
         if (_playerStateManager.IsDown())
         {
             _playerAnimationController.PlayDamageBeforeDown(reactionType);
-            _soundHandler?.PlayHealthDepletedHit();
+            _soundHandler?.PlayDownDamageAudio();
             return;
         }
 
@@ -209,7 +209,7 @@ public class Player : MonoBehaviour, IPlayer, ISpeedChange
             {
                 HitPosition = _targetCenter.position,
                 ReactionType = reactionType,
-                ReachedZeroHealth = reachedZeroHealth,
+                // 実際に死亡した場合はゲームオーバー側の死亡ボイスを優先する。
                 SuppressDamageVoice = !shouldReact
             });
 

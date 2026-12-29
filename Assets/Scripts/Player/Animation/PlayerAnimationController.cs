@@ -4,6 +4,9 @@ using UnityEngine.SocialPlatforms;
 
 public class PlayerAnimationController : MonoBehaviour, IAnimationController, IModeChangeAnimationController
 {
+    private const float DownDamageBlendSeconds = 0.25f;
+    private const float DownDamageStartTimeoutSeconds = 1f;
+
     public void Init(PlayerStateManager stateManager, IModeController modeController)
     {
         _stateManager = stateManager;
@@ -85,6 +88,7 @@ public class PlayerAnimationController : MonoBehaviour, IAnimationController, IM
         _damageBeforeDownState = damageState;
         _damageBeforeDownStartFrame = Time.frameCount;
         _damageBeforeDownStarted = false;
+        _damageBeforeDownStartDeadline = Time.unscaledTime + DownDamageStartTimeoutSeconds;
 
         // HP が 0 になった直後のダウントリガーを取り消し、被弾を先に再生する。
         _animator.ResetTrigger(AnimParams.Down);
@@ -325,8 +329,7 @@ public class PlayerAnimationController : MonoBehaviour, IAnimationController, IM
     private int _damageBeforeDownState;
     private int _damageBeforeDownStartFrame;
     private bool _damageBeforeDownStarted;
-
-    private const float DownDamageBlendSeconds = 0.25f;
+    private float _damageBeforeDownStartDeadline;
 
     private static class AnimParams
     {
@@ -413,7 +416,8 @@ public class PlayerAnimationController : MonoBehaviour, IAnimationController, IM
             return;
 
         const int layer = AnimParams.BaseLayer;
-        if (_animator.IsInTransition(layer)
+        bool isInTransition = _animator.IsInTransition(layer);
+        if (isInTransition
             && _animator.GetNextAnimatorStateInfo(layer).fullPathHash == _damageBeforeDownState)
         {
             _damageBeforeDownStarted = true;
@@ -424,12 +428,12 @@ public class PlayerAnimationController : MonoBehaviour, IAnimationController, IM
         if (current.fullPathHash == _damageBeforeDownState)
         {
             _damageBeforeDownStarted = true;
-            if (current.normalizedTime < 1f)
+            if (current.normalizedTime < 1f && !isInTransition)
                 return;
         }
 
-        // 被弾が再生され、クリップ終端か既存の終了遷移に到達するまで待つ。
-        if (!_damageBeforeDownStarted)
+        // 別の遷移に上書きされて被弾が始まらない場合も、待機期限でダウンに進む。
+        if (!_damageBeforeDownStarted && Time.unscaledTime < _damageBeforeDownStartDeadline)
             return;
 
         _damageBeforeDownState = 0;
