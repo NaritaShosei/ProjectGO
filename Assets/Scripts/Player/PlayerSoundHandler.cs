@@ -2,14 +2,9 @@ using UnityEngine;
 
 public class PlayerSoundHandler : MonoBehaviour
 {
-    public event System.Action<string> OnReviveVoicePlayed;
-
     private const float DownLoopExitTime = 0.75f;
 
-    [Header("復帰ボイスの再生位置")]
-    private float _reviveVoice01Time = 0.25f;
-    [Tooltip("ReviveVoice02 を再生する Knock_Down_Loop の正規化時間。")]
-    private float _reviveVoice02Time = 0.4f;
+    public event System.Action<string> OnReviveVoicePlayed;
 
     public void Init(
         PlayerAnimationController animController,
@@ -60,6 +55,21 @@ public class PlayerSoundHandler : MonoBehaviour
             _player = player;
         }
     }
+
+    public void PlayDownDamageAudio()
+    {
+        PlayDamageSound();
+        Sound.PlaySE(gameObject, SoundCueNames.PlayerVoice.DamageMedium01, CueSheetType.PlayerVoice);
+    }
+
+    [Header("復帰ボイスの再生位置")]
+    [SerializeField, Range(0f, DownLoopExitTime)]
+    [Tooltip("ReviveVoice01 を再生する Knock_Down_Loop の正規化時間。")]
+    private float _reviveVoice01Time = 0.25f;
+
+    [SerializeField, Range(0f, DownLoopExitTime)]
+    [Tooltip("ReviveVoice02 を再生する Knock_Down_Loop の正規化時間。")]
+    private float _reviveVoice02Time = 0.4f;
 
     private IModeController _modeController;
     private PlayerAnimationController _animController;
@@ -169,12 +179,6 @@ public class PlayerSoundHandler : MonoBehaviour
     }
 
     // ── モード変更 ─────────────────────────────────────
-    public void PlayHealthDepletedHit()
-    {
-        PlayDamageSound();
-        Sound.PlaySE(gameObject, SoundCueNames.PlayerVoice.DamageMedium01, CueSheetType.PlayerVoice);
-    }
-
     private void HandleModeChanged(PlayerMode mode)
     {
         // アニメーション通知の購読順に依存せず、闘神へ戻った時点で止める。
@@ -204,12 +208,6 @@ public class PlayerSoundHandler : MonoBehaviour
 
     private void PlayDamageSE(PlayerDamageEffectContext context)
     {
-        if (context.ReachedZeroHealth)
-        {
-            PlayHealthDepletedHit();
-            return;
-        }
-
         PlayDamageSound();
         if (context.SuppressDamageVoice) return;
 
