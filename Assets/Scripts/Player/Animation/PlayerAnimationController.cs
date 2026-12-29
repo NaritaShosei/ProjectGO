@@ -4,6 +4,9 @@ using UnityEngine.SocialPlatforms;
 
 public class PlayerAnimationController : MonoBehaviour, IAnimationController, IModeChangeAnimationController
 {
+    private const float DownDamageBlendSeconds = 0.25f;
+    private const float DownDamageStartTimeoutSeconds = 1f;
+
     public void Init(PlayerStateManager stateManager, IModeController modeController)
     {
         _stateManager = stateManager;
@@ -26,6 +29,8 @@ public class PlayerAnimationController : MonoBehaviour, IAnimationController, IM
     public event Action OnDodgeInvincibilityStart;
     public event Action OnDodgeEnd;
     public event Action OnChargeReady;
+    public event Action<float> OnDownLoopProgress;
+    public event Action OnDownRecoveryStart;
     public event Action OnDownRecoveryEnd;
     public event Action<float> OnDownRecoveryProgress;
 
@@ -66,6 +71,30 @@ public class PlayerAnimationController : MonoBehaviour, IAnimationController, IM
     public void SetDamageReaction(DamageReactionType reactionType)
     {
         _animator.SetInteger(AnimParams.DamageReaction, (int)reactionType);
+    }
+
+    public void PlayDamageBeforeDown(DamageReactionType reactionType)
+    {
+        int damageState = Animator.StringToHash(reactionType switch
+        {
+            DamageReactionType.Large => "Base Layer.DamageLarge",
+            DamageReactionType.Medium => "Base Layer.DamageMedium",
+            _ => "Base Layer.DamageSmall"
+        });
+
+        if (!_animator.HasState(AnimParams.BaseLayer, damageState))
+            return;
+
+        _damageBeforeDownState = damageState;
+        _damageBeforeDownStartFrame = Time.frameCount;
+        _damageBeforeDownStarted = false;
+        _damageBeforeDownStartDeadline = Time.unscaledTime + DownDamageStartTimeoutSeconds;
+
+        // HP が 0 になった直後のダウントリガーを取り消し、被弾を先に再生する。
+        _animator.ResetTrigger(AnimParams.Down);
+        _animator.ResetTrigger(AnimParams.Damaged);
+        _animator.CrossFadeInFixedTime(
+            damageState, DownDamageBlendSeconds, AnimParams.BaseLayer, 0f);
     }
 
     public void AnimEvent_DodgeInvincibilityStart() => OnDodgeInvincibilityStart?.Invoke();
@@ -248,6 +277,8 @@ public class PlayerAnimationController : MonoBehaviour, IAnimationController, IM
     }
 
     // ── ダウン時 ────────────────────────────────────────────
+    public void AnimEvent_DownRecoveryStart() => OnDownRecoveryStart?.Invoke();
+
     /// <summary>
     /// ダウン回復アニメーション終了イベントを発火する。
     /// </summary>
@@ -295,6 +326,10 @@ public class PlayerAnimationController : MonoBehaviour, IAnimationController, IM
     private bool _isSpeedChanging = false;
     private bool _isLockedOn = false;
     private bool _modeChangePendingDuringDodge;
+    private int _damageBeforeDownState;
+    private int _damageBeforeDownStartFrame;
+    private bool _damageBeforeDownStarted;
+    private float _damageBeforeDownStartDeadline;
 
     private static class AnimParams
     {
@@ -302,6 +337,11 @@ public class PlayerAnimationController : MonoBehaviour, IAnimationController, IM
         public const int BaseLayer = 0;
 
         // State
+        public static readonly int KnockDownStart =
+            Animator.StringToHash("Base Layer.Knock_Down_Start");
+        public static readonly int KnockDownLoop =
+            Animator.StringToHash("Base Layer.Knock_Down_Loop");
+
         public const string WarriorFreeMove =
             "Base Layer.Warrior.Warrior_FreeMove";
 
@@ -343,6 +383,62 @@ public class PlayerAnimationController : MonoBehaviour, IAnimationController, IM
     {
         // BodyUpperレイヤーは不要になったので取得のみ
         // （攻撃のアニメーションレイヤー管理はAttackData側に委ねる）
+    }
+
+    private void LateUpdate()
+    {
+        UpdateDamageBeforeDown();
+
+        if (_stateManager?.IsDown() != true || _damageBeforeDownState != 0)
+            return;
+
+        const int layer = AnimParams.BaseLayer;
+        AnimatorStateInfo state = _animator.GetCurrentAnimatorStateInfo(layer);
+        if (state.fullPathHash != AnimParams.KnockDownLoop && _animator.IsInTransition(layer))
+            state = _animator.GetNextAnimatorStateInfo(layer);
+
+        if (state.fullPathHash == AnimParams.KnockDownLoop)
+            OnDownLoopProgress?.Invoke(state.normalizedTime);
+    }
+
+    private void UpdateDamageBeforeDown()
+    {
+        if (_damageBeforeDownState == 0)
+            return;
+
+        if (!_stateManager.IsDown())
+        {
+            _damageBeforeDownState = 0;
+            return;
+        }
+
+        if (Time.frameCount == _damageBeforeDownStartFrame)
+            return;
+
+        const int layer = AnimParams.BaseLayer;
+        bool isInTransition = _animator.IsInTransition(layer);
+        if (isInTransition
+            && _animator.GetNextAnimatorStateInfo(layer).fullPathHash == _damageBeforeDownState)
+        {
+            _damageBeforeDownStarted = true;
+            return;
+        }
+
+        AnimatorStateInfo current = _animator.GetCurrentAnimatorStateInfo(layer);
+        if (current.fullPathHash == _damageBeforeDownState)
+        {
+            _damageBeforeDownStarted = true;
+            if (current.normalizedTime < 1f && !isInTransition)
+                return;
+        }
+
+        // 別の遷移に上書きされて被弾が始まらない場合も、待機期限でダウンに進む。
+        if (!_damageBeforeDownStarted && Time.unscaledTime < _damageBeforeDownStartDeadline)
+            return;
+
+        _damageBeforeDownState = 0;
+        _animator.CrossFadeInFixedTime(
+            AnimParams.KnockDownStart, DownDamageBlendSeconds, layer, 0f);
     }
 
     private void OnStateChanged(PlayerState oldState, PlayerState newState)

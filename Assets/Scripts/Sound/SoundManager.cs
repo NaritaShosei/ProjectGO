@@ -335,7 +335,7 @@ public class SoundManager
 
         foreach (var source in _seSourcesDict[seObj])
         {
-            if (source.status != CriAtomSource.Status.Playing)
+            if (source.status is not (CriAtomSource.Status.Prep or CriAtomSource.Status.Playing))
             {
                 if (sheetType != CueSheetType.None)
                     source.cueSheet = _cueSheetPathHolder.CueSheetPathDict[sheetType];

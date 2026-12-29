@@ -168,6 +168,8 @@ public class Player : MonoBehaviour, IPlayer, ISpeedChange
 
         if (_playerStateManager.IsDown())
         {
+            _playerAnimationController.PlayDamageBeforeDown(reactionType);
+            _soundHandler?.PlayDownDamageAudio();
             return;
         }
 
@@ -207,7 +209,7 @@ public class Player : MonoBehaviour, IPlayer, ISpeedChange
             {
                 HitPosition = _targetCenter.position,
                 ReactionType = reactionType,
-                // リアクションしない場合はボイスも抑制する。致死ダメージでは死亡ボイスを優先する。
+                // 実際に死亡した場合はゲームオーバー側の死亡ボイスを優先する。
                 SuppressDamageVoice = !shouldReact
             });
 

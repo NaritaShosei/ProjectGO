@@ -82,7 +82,7 @@ public class PlayerStats
         OnHealthChanged?.Invoke(_currentHealth, MaxHealth, InitialMaxHealth);
 
         // HPが0以下なら死亡処理へ（ただしイベントでキャンセルされる可能性もある）
-        if (_currentHealth > 0) { return; }
+        if (_currentHealth > 0) return;
 
         var beforeDeadHandlers = OnBeforeDead?.GetInvocationList();
 
