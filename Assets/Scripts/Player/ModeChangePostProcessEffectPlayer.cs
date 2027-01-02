@@ -11,17 +11,24 @@ using UnityEngine.Rendering.Universal;
 /// </summary>
 public class ModeChangePostProcessEffectPlayer : MonoBehaviour
 {
+    /// <summary>
+    /// コンポーネントが有効になったときに通知する。
+    /// Presenter はこれを受けて、現在のモードに見た目を同期する。
+    /// </summary>
     public event Action OnEffectEnabled;
 
+    /// <summary>
+    /// モード切替の画面演出を最初から再生し、少し遅れて雷エフェクトを生成する。
+    /// 再生中に呼んだ場合は、前回の演出を停止してからやり直す。
+    /// </summary>
     public async UniTaskVoid Play()
     {
-        // 前回演出の停止と復元を先に完了させてから、次のスナップショットを取る。
+        //前回の演出を停止してから、次の演出を始める。
         StopPostProcess();
 
         _effectCts = CancellationTokenSource.CreateLinkedTokenSource(destroyCancellationToken);
-        _effectPlayVersion++;
 
-        PlayEffect(_effectCts.Token, _effectPlayVersion).Forget();
+        PlayEffect(_effectCts.Token).Forget();
 
         // モーションに合わせてプレイヤー位置へモード変更エフェクトを生成するため遅延を行う。
         if (ServiceLocator.TryGet(out EffectManager effectManager))
@@ -45,6 +52,10 @@ public class ModeChangePostProcessEffectPlayer : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// 画面演出、ハンマー発光の遷移、色味の遷移をすべて停止する。
+    /// 画面演出と色味は通常の状態に戻し、発光はその時点の色のままになる。
+    /// </summary>
     public void Stop()
     {
         StopPostProcess();
@@ -52,11 +63,13 @@ public class ModeChangePostProcessEffectPlayer : MonoBehaviour
         CancelColorTint(restoreImmediate: true);
     }
 
+    /// <summary>
+    /// モード切替の画面演出を停止する。生成待ちの雷エフェクトもキャンセルする。
+    /// 雷神モードの色味とハンマー発光には影響しない。
+    /// </summary>
     public void StopPostProcess()
     {
-        // キャンセルされた古い演出が finally でスナップショットを再適用しないよう、先に世代を無効化する。
-        _effectPlayVersion++;
-        StopEffect(restore: true);
+        StopEffect();
     }
 
     /// <summary>
@@ -106,6 +119,8 @@ public class ModeChangePostProcessEffectPlayer : MonoBehaviour
     /// <summary>
     /// ハンマーの Emission Map Intensity を対象モードの設定値へ遷移させる。
     /// </summary>
+    /// <param name="mode">切り替え先のモード</param>
+    /// <param name="immediate">true の場合は遷移せず即座に反映する</param>
     public void ChangeHammerEmission(PlayerMode mode, bool immediate = false)
     {
         if (!InitializeHammerEmission()) return;
@@ -128,8 +143,10 @@ public class ModeChangePostProcessEffectPlayer : MonoBehaviour
     }
 
     [Header("Volume")]
-    [Tooltip("未設定の場合はシーン内の Volume を自動取得します。")]
+    [Tooltip("雷神モードの色味を操作する Global Volume")]
     [SerializeField] private Volume _volume;
+    [Tooltip("モードチェンジ演出専用の Volume (Priority 1)")]
+    [SerializeField] private Volume _modeChangeVolume;
 
     [Header("時間設定")]
     [Tooltip("演出全体の再生時間")]
@@ -141,22 +158,6 @@ public class ModeChangePostProcessEffectPlayer : MonoBehaviour
         new Keyframe(0.18f, 1f),
         new Keyframe(0.42f, 0.55f),
         new Keyframe(1f, 0f));
-
-    [Header("見た目")]
-    [Tooltip("雷神モード突入時の Vignette 色")]
-    [SerializeField] private Color _vignetteColor = new Color(0.25f, 0.75f, 1f);
-    [Tooltip("演出ピーク時の Vignette 強度")]
-    [SerializeField, Range(0f, 1f)] private float _vignetteIntensity = 0.48f;
-    [Tooltip("演出ピーク時の色収差の強度")]
-    [SerializeField, Range(0f, 1f)] private float _chromaticAberrationIntensity = 0.75f;
-    [Tooltip("演出ピーク時のレンズ歪み。負数にすると中心へ吸い込む印象になる")]
-    [SerializeField, Range(-1f, 1f)] private float _lensDistortionIntensity = -0.28f;
-    [Tooltip("現在の Bloom 強度に加算する値")]
-    [SerializeField, Min(0f)] private float _bloomIntensityBoost = 6f;
-    [Tooltip("現在の露出に加算する値")]
-    [SerializeField] private float _postExposureBoost = 1.2f;
-    [Tooltip("現在の彩度に加算する値")]
-    [SerializeField] private float _saturationBoost = 35f;
 
     [Header("エフェクト設定")]
     [SerializeField] private string _effectName = "ModeChangeLightning";
@@ -177,52 +178,64 @@ public class ModeChangePostProcessEffectPlayer : MonoBehaviour
     [SerializeField, Min(0.01f)] private float _colorFilterRevertDuration = 0.4f;
 
     [Header("マテリアル設定")]
+    /// <summary>発光を変化させるハンマーの Renderer</summary>
     [SerializeField] private Renderer _hammerRenderer;
+    /// <summary>発光の遷移にかける時間（秒）。0 の場合は即座に切り替える</summary>
     [SerializeField, Min(0f)] private float _changeDuration = 0.5f;
     [Tooltip("闘神モード時の Emission Map Intensity")]
     [SerializeField] private float _warriorEmissionIntensity = 1f;
     [Tooltip("雷神モード時の Emission Map Intensity")]
     [SerializeField] private float _thunderEmissionIntensity = 4f;
 
-    private Vignette _vignette;
-    private ChromaticAberration _chromaticAberration;
-    private LensDistortion _lensDistortion;
-    private Bloom _bloom;
+    /// <summary>Global Volume の色味設定</summary>
     private ColorAdjustments _colorAdjustments;
+    /// <summary>画面演出と雷エフェクト生成のキャンセル用</summary>
     private CancellationTokenSource _effectCts;
+    /// <summary>ハンマー発光の遷移のキャンセル用</summary>
     private CancellationTokenSource _emissionCts;
+    /// <summary>色味の遷移のキャンセル用</summary>
     private CancellationTokenSource _tintCts;
+    /// <summary>変更前の colorFilter の値</summary>
     private Color _originalColorFilter = Color.white;
+    /// <summary>変更前の colorFilter の Override 状態</summary>
     private bool _originalColorFilterOverride;
+    /// <summary>ハンマーに発光色を反映するためのプロパティブロック</summary>
     private MaterialPropertyBlock _hammerPropertyBlock;
+    /// <summary>強度を掛ける前の発光の基本色</summary>
     private Color _hammerEmissionBaseColor = Color.white;
+    /// <summary>現在適用している発光色</summary>
     private Color _currentHammerEmissionColor;
+    /// <summary>発光の初期化が完了したかどうか</summary>
     private bool _isHammerEmissionInitialized;
-    private PostProcessSnapshot _activeSnapshot;
-    private bool _hasActiveSnapshot;
-    private int _effectPlayVersion;
+    /// <summary>シェーダープロパティ _EmissionColor の ID</summary>
     private static readonly int _emissionColorId = Shader.PropertyToID("_EmissionColor");
 
+    /// <summary>演出用 Volume の weight を 0 にし、色味と発光の初期値を取得する。</summary>
     private void Awake()
     {
-        if (_volume == null)
-            _volume = FindAnyObjectByType<Volume>();
+        if (_modeChangeVolume == null)
+            Debug.LogWarning("[ModeChangePostProcessEffectPlayer] モードチェンジ用の Volume が未設定です。", this);
+        else
+            _modeChangeVolume.weight = 0f;
 
         CacheVolumeComponents();
         InitializeHammerEmission();
     }
 
+    /// <summary>有効化を通知する。</summary>
     private void OnEnable()
     {
         // Presenter側で、無効中に変更された現在モードへ見た目を同期する。
         OnEffectEnabled?.Invoke();
     }
 
+    /// <summary>無効化されるときに、すべての演出を停止する。</summary>
     private void OnDisable()
     {
         Stop();
     }
 
+    /// <summary>Global Volume から ColorAdjustments を取得し、元の色味を保存する。</summary>
     private void CacheVolumeComponents()
     {
         if (_volume == null)
@@ -237,11 +250,6 @@ public class ModeChangePostProcessEffectPlayer : MonoBehaviour
             return;
         }
 
-        // Profile に存在するコンポーネントだけを操作する。
-        _volume.profile.TryGet(out _vignette);
-        _volume.profile.TryGet(out _chromaticAberration);
-        _volume.profile.TryGet(out _lensDistortion);
-        _volume.profile.TryGet(out _bloom);
         _volume.profile.TryGet(out _colorAdjustments);
 
         if (_colorAdjustments != null)
@@ -251,15 +259,14 @@ public class ModeChangePostProcessEffectPlayer : MonoBehaviour
         }
     }
 
-    private async UniTask PlayEffect(CancellationToken token, int playVersion)
+    /// <summary>
+    /// _impactCurve に沿って、演出用 Volume の weight を _duration 秒かけて変化させる。
+    /// タイムスケールの影響を受けない。
+    /// </summary>
+    /// <param name="token">演出を中断するためのトークン</param>
+    private async UniTask PlayEffect(CancellationToken token)
     {
-        if (_volume == null || _volume.profile == null) return;
-
-        var snapshot = CaptureSnapshot();
-        _activeSnapshot = snapshot;
-        _hasActiveSnapshot = true;
-
-        SetOverrideState(true);
+        if (_modeChangeVolume == null) return;
 
         float elapsed = 0f;
 
@@ -269,157 +276,36 @@ public class ModeChangePostProcessEffectPlayer : MonoBehaviour
             {
                 elapsed += Time.unscaledDeltaTime;
                 float normalizedTime = Mathf.Clamp01(elapsed / _duration);
-                float strength = Mathf.Clamp01(_impactCurve.Evaluate(normalizedTime));
-
-                Apply(strength, snapshot);
+                _modeChangeVolume.weight = Mathf.Clamp01(_impactCurve.Evaluate(normalizedTime));
 
                 await UniTask.Yield(PlayerLoopTiming.Update, token);
             }
         }
         catch (OperationCanceledException)
         {
-            return;
+            return; // 中断時の後始末は StopEffect が行う
         }
-        finally
-        {
-            // 連続再生時、古い非同期処理が新しい演出の値を戻してしまうのを防ぐ。
-            if (playVersion == _effectPlayVersion)
-                Restore(snapshot);
-        }
+
+        _modeChangeVolume.weight = 0f;
     }
 
-    private PostProcessSnapshot CaptureSnapshot()
-    {
-        return new PostProcessSnapshot
-        {
-            VignetteIntensity = _vignette != null ? _vignette.intensity.value : 0f,
-            VignetteColor = _vignette != null ? _vignette.color.value : Color.black,
-            VignetteIntensityOverride = _vignette != null && _vignette.intensity.overrideState,
-            VignetteColorOverride = _vignette != null && _vignette.color.overrideState,
 
-            ChromaticAberrationIntensity = _chromaticAberration != null ? _chromaticAberration.intensity.value : 0f,
-            ChromaticAberrationOverride = _chromaticAberration != null && _chromaticAberration.intensity.overrideState,
-
-            LensDistortionIntensity = _lensDistortion != null ? _lensDistortion.intensity.value : 0f,
-            LensDistortionOverride = _lensDistortion != null && _lensDistortion.intensity.overrideState,
-
-            BloomIntensity = _bloom != null ? _bloom.intensity.value : 0f,
-            BloomOverride = _bloom != null && _bloom.intensity.overrideState,
-
-            PostExposure = _colorAdjustments != null ? _colorAdjustments.postExposure.value : 0f,
-            Saturation = _colorAdjustments != null ? _colorAdjustments.saturation.value : 0f,
-            PostExposureOverride = _colorAdjustments != null && _colorAdjustments.postExposure.overrideState,
-            SaturationOverride = _colorAdjustments != null && _colorAdjustments.saturation.overrideState,
-        };
-    }
-
-    private void SetOverrideState(bool enabled)
-    {
-        if (_vignette != null)
-        {
-            _vignette.intensity.overrideState = enabled;
-            _vignette.color.overrideState = enabled;
-        }
-
-        if (_chromaticAberration != null)
-            _chromaticAberration.intensity.overrideState = enabled;
-
-        if (_lensDistortion != null)
-            _lensDistortion.intensity.overrideState = enabled;
-
-        if (_bloom != null)
-            _bloom.intensity.overrideState = enabled;
-
-        if (_colorAdjustments != null)
-        {
-            _colorAdjustments.postExposure.overrideState = enabled;
-            _colorAdjustments.saturation.overrideState = enabled;
-        }
-    }
-
-    private void Apply(float strength, PostProcessSnapshot snapshot)
-    {
-        if (_vignette != null)
-        {
-            _vignette.intensity.value = Mathf.Lerp(snapshot.VignetteIntensity, _vignetteIntensity, strength);
-            _vignette.color.value = Color.Lerp(snapshot.VignetteColor, _vignetteColor, strength);
-        }
-
-        if (_chromaticAberration != null)
-        {
-            _chromaticAberration.intensity.value = Mathf.Lerp(
-                snapshot.ChromaticAberrationIntensity,
-                _chromaticAberrationIntensity,
-                strength);
-        }
-
-        if (_lensDistortion != null)
-        {
-            _lensDistortion.intensity.value = Mathf.Lerp(
-                snapshot.LensDistortionIntensity,
-                _lensDistortionIntensity,
-                strength);
-        }
-
-        if (_bloom != null)
-            _bloom.intensity.value = snapshot.BloomIntensity + _bloomIntensityBoost * strength;
-
-        if (_colorAdjustments != null)
-        {
-            _colorAdjustments.postExposure.value = snapshot.PostExposure + _postExposureBoost * strength;
-            _colorAdjustments.saturation.value = snapshot.Saturation + _saturationBoost * strength;
-        }
-    }
-
-    private void Restore(PostProcessSnapshot snapshot)
-    {
-        if (_vignette != null)
-        {
-            _vignette.intensity.value = snapshot.VignetteIntensity;
-            _vignette.color.value = snapshot.VignetteColor;
-            _vignette.intensity.overrideState = snapshot.VignetteIntensityOverride;
-            _vignette.color.overrideState = snapshot.VignetteColorOverride;
-        }
-
-        if (_chromaticAberration != null)
-        {
-            _chromaticAberration.intensity.value = snapshot.ChromaticAberrationIntensity;
-            _chromaticAberration.intensity.overrideState = snapshot.ChromaticAberrationOverride;
-        }
-
-        if (_lensDistortion != null)
-        {
-            _lensDistortion.intensity.value = snapshot.LensDistortionIntensity;
-            _lensDistortion.intensity.overrideState = snapshot.LensDistortionOverride;
-        }
-
-        if (_bloom != null)
-        {
-            _bloom.intensity.value = snapshot.BloomIntensity;
-            _bloom.intensity.overrideState = snapshot.BloomOverride;
-        }
-
-        if (_colorAdjustments != null)
-        {
-            _colorAdjustments.postExposure.value = snapshot.PostExposure;
-            _colorAdjustments.saturation.value = snapshot.Saturation;
-            _colorAdjustments.postExposure.overrideState = snapshot.PostExposureOverride;
-            _colorAdjustments.saturation.overrideState = snapshot.SaturationOverride;
-        }
-
-        _hasActiveSnapshot = false;
-    }
-
-    private void StopEffect(bool restore)
+    /// <summary>実行中の画面演出をキャンセルし、演出用 Volume の weight を 0 に戻す。</summary>
+    private void StopEffect()
     {
         _effectCts?.Cancel();
         _effectCts?.Dispose();
         _effectCts = null;
 
-        if (restore && _hasActiveSnapshot)
-            Restore(_activeSnapshot);
+        if (_modeChangeVolume != null)
+            _modeChangeVolume.weight = 0f;
     }
 
+    /// <summary>
+    /// ハンマーのマテリアルから、発光の基本色と現在の色を取得する。
+    /// 取得に成功した後は、再取得しない。
+    /// </summary>
+    /// <returns>発光を操作できる場合は true</returns>
     private bool InitializeHammerEmission()
     {
         if (_isHammerEmissionInitialized) return true;
@@ -448,6 +334,9 @@ public class ModeChangePostProcessEffectPlayer : MonoBehaviour
         return true;
     }
 
+    /// <summary>現在の発光色から目標色まで、_changeDuration 秒かけて補間する。</summary>
+    /// <param name="targetColor">遷移先の HDR 発光色</param>
+    /// <param name="token">遷移を中断するためのトークン</param>
     private async UniTaskVoid ChangeHammerEmissionAsync(Color targetColor, CancellationToken token)
     {
         Color startColor = _currentHammerEmissionColor;
@@ -471,6 +360,8 @@ public class ModeChangePostProcessEffectPlayer : MonoBehaviour
         }
     }
 
+    /// <summary>MaterialPropertyBlock で発光色を反映する。マテリアル自体は変更しない。</summary>
+    /// <param name="color">適用する HDR 発光色</param>
     private void ApplyHammerEmissionColor(Color color)
     {
         _hammerRenderer.GetPropertyBlock(_hammerPropertyBlock);
@@ -479,6 +370,7 @@ public class ModeChangePostProcessEffectPlayer : MonoBehaviour
         _currentHammerEmissionColor = color;
     }
 
+    /// <summary>実行中の発光遷移をキャンセルする。</summary>
     private void StopEmissionChange()
     {
         _emissionCts?.Cancel();
@@ -487,6 +379,7 @@ public class ModeChangePostProcessEffectPlayer : MonoBehaviour
     }
 
     /// <summary>実行中の色味遷移を打ち切り、新しい遷移用のトークンを発行する。</summary>
+    /// <returns>新しい遷移に使うトークン</returns>
     private CancellationToken RenewTintCts()
     {
         _tintCts?.Cancel();
@@ -496,6 +389,7 @@ public class ModeChangePostProcessEffectPlayer : MonoBehaviour
     }
 
     /// <summary>実行中の色味遷移を打ち切る。restoreImmediateがtrueなら通常色へ即座に戻す。</summary>
+    /// <param name="restoreImmediate">true の場合は通常色へ即座に戻す</param>
     private void CancelColorTint(bool restoreImmediate)
     {
         _tintCts?.Cancel();
@@ -510,6 +404,10 @@ public class ModeChangePostProcessEffectPlayer : MonoBehaviour
     }
 
     /// <summary>colorFilterをfromからtoへduration秒かけて補間する。</summary>
+    /// <param name="from">開始色</param>
+    /// <param name="to">終了色</param>
+    /// <param name="duration">遷移時間（秒）</param>
+    /// <param name="token">遷移を中断するためのトークン</param>
     private async UniTask LerpColorFilter(Color from, Color to, float duration, CancellationToken token)
     {
         duration = Mathf.Max(0.0001f, duration);
@@ -523,23 +421,5 @@ public class ModeChangePostProcessEffectPlayer : MonoBehaviour
         }
 
         _colorAdjustments.colorFilter.value = to;
-    }
-
-    private struct PostProcessSnapshot
-    {
-        public float VignetteIntensity;
-        public Color VignetteColor;
-        public bool VignetteIntensityOverride;
-        public bool VignetteColorOverride;
-        public float ChromaticAberrationIntensity;
-        public bool ChromaticAberrationOverride;
-        public float LensDistortionIntensity;
-        public bool LensDistortionOverride;
-        public float BloomIntensity;
-        public bool BloomOverride;
-        public float PostExposure;
-        public float Saturation;
-        public bool PostExposureOverride;
-        public bool SaturationOverride;
     }
 }

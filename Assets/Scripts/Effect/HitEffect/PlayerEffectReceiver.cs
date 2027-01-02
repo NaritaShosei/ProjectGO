@@ -3,7 +3,6 @@ using System;
 using System.Threading;
 using UnityEngine;
 using UnityEngine.Rendering;
-using UnityEngine.Rendering.Universal;
 
 //カメラのPostProcessingをONにしないとVolumeエフェクトが動作しないです。
 
@@ -45,33 +44,21 @@ public class PlayerEffectReceiver : MonoBehaviour
         DamageReactionInit();
         // 被弾イベントを購読
         _player.OnDamagedEffect += HandleDamaged;
-        _vignette = null;
 
-        if (_volume == null || _volume.profile == null)
+        if (_lowHealthVolume == null)
         {
-            Debug.LogWarning("Volume または Profile が設定されていません", this);
+            Debug.LogWarning("低HP用の Volume が設定されていません", this);
             return;
         }
 
-        if (!_volume.profile.TryGet(out _vignette))
-        {
-            Debug.LogWarning("Vignette が Profile に設定されていません", this);
-            return;
-        }
-
-        // VignetteのIntensityを有効化
-        _vignette.intensity.overrideState = true;
-        _vignette.intensity.value = 0f;
-
-        // 低HP専用Volumeを初期状態では無効化
-        _volume.weight = 0f;
+        _lowHealthVolume.weight = 0f;
 
         if (string.IsNullOrEmpty(_damageEffectKey))
         {
             Debug.LogWarning("_damageEffectKeyが設定されていません", this);
             //エフェクトキーは必要に応じて入れるものなので、nullでもreturnしない    
         }
-        
+
         //低HPイベントを購読
         _player.OnHealthChanged += HandleHealthChanged;
         _player.OnDead += HandleStopFlash;
@@ -85,7 +72,6 @@ public class PlayerEffectReceiver : MonoBehaviour
 
     private Player _player;
     private EffectManager _effectManager;
-    private Vignette _vignette;
 
     /// <summary>
     /// 低HPフラッシュのキャンセルトークン
@@ -97,10 +83,15 @@ public class PlayerEffectReceiver : MonoBehaviour
     [Header("Damage Effects"), Tooltip("ダメージ時のエフェクトID")]
     [SerializeField] private string _damageEffectKey;
 
-    [Header("Screen Effects"), Tooltip("画面エフェクト(低HP専用のVolumeを使用して下さい)")]
-    [SerializeField] private Volume _volume;
+    [Header("Screen Effects"), Tooltip("低HP専用の Volume (Priority 3)")] 
+    [SerializeField] private Volume _lowHealthVolume;
     [SerializeField, Tooltip("消えるまでの時間"), Min(0.01f)] private float _flashDuration = 2.5f;
-    [SerializeField, Tooltip("フラッシュの長さ"), Range(0f, 1f)] private float _flashAlpha = 0.5f;
+    
+    [Header("他の演出との重なり")]
+    [SerializeField] private Volume _justDodgeVolume;
+    [SerializeField] private Volume _modeChangeVolume;
+    [SerializeField, Tooltip("他の演出が最大の時の、低HP側の割合"), Range(0f, 1f)]
+    private float _overlapRatio = 0.5f;
 
     [Header("Low Health Flash")]
     [SerializeField, Range(0f, 1f)]
@@ -159,28 +150,30 @@ public class PlayerEffectReceiver : MonoBehaviour
     /// <returns></returns>
     private async UniTask PlayFlash(CancellationToken token)
     {
-        if (_vignette == null || _flashDuration <= 0f) return;
+        if (_lowHealthVolume == null || _flashDuration <= 0f) return;
 
-        // フラッシュ開始
-        _volume.weight = 1f;
-        _vignette.intensity.value = _flashAlpha;
+        float level = 1f;
 
-        //フラッシュエフェクトの更新
-        while (_vignette.intensity.value > 0f)
+        while (level > 0f)
         {
             token.ThrowIfCancellationRequested();
 
-            //フラッシュが０を下回らないように補正
-            _vignette.intensity.value = Mathf.MoveTowards(
-                   _vignette.intensity.value,
-                   0f,
-                   Time.unscaledDeltaTime / _flashDuration * _flashAlpha
-               );
+            // 他の演出が出ている分だけ、低HP側を弱める(最大で 50:50)
+            float otherWeight = Mathf.Max(GetWeight(_justDodgeVolume), GetWeight(_modeChangeVolume));
+            _lowHealthVolume.weight = level * Mathf.Lerp(1f, _overlapRatio, otherWeight);
 
-            await UniTask.Yield(PlayerLoopTiming.Update, token);
+            // 他の演出が Update で weight を更新した後に計算する
+            await UniTask.Yield(PlayerLoopTiming.PreLateUpdate, token);
+
+            level = Mathf.MoveTowards(level, 0f, Time.unscaledDeltaTime / _flashDuration);
         }
-        // フラッシュ終了
-        _volume.weight = 0f;
+
+        _lowHealthVolume.weight = 0f;
+    }
+
+    private static float GetWeight(Volume volume)
+    {
+        return volume != null ? volume.weight : 0f;
     }
 
     /// <summary>
@@ -264,11 +257,8 @@ public class PlayerEffectReceiver : MonoBehaviour
         }
 
         //フラッシュを強制終了
-        if (_volume != null)
-        {
-
-           _volume.weight = 0f;
-        }
+        if (_lowHealthVolume != null)
+            _lowHealthVolume.weight = 0f;
     }
 
     private void HandleStopFlash()
